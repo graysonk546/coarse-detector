@@ -35,6 +35,7 @@ G4bool SensitiveDetector::ProcessHits(G4Step* aStep, G4TouchableHistory* touchHi
     const G4VTouchable *touchable = aStep->GetPreStepPoint()->GetTouchable();
     G4int copyNo = touchable->GetCopyNumber();
 
+    // increment photon count of that detector
     photonCounts[copyNo] += 1;
 
     G4double fEnergyDeposited = aStep->GetTotalEnergyDeposit();

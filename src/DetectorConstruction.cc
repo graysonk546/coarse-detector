@@ -14,6 +14,8 @@ G4VPhysicalVolume* DetectorConstruction::Construct()
 {
     G4bool checkOverlaps = true;
     G4NistManager* nist  = G4NistManager::Instance();
+    // approx. scintillation photon energy spectrum bounds
+    G4double energy[2] = {1.239841939 * eV / 0.9, 1.239841939 * eV / 0.2};
 
     /***************************************************************************
     *                               W O R L D
@@ -50,105 +52,92 @@ G4VPhysicalVolume* DetectorConstruction::Construct()
     );
 
     /***************************************************************************
-    *                         S C I N T I L L A T O R
+    *                   R E F L E C T I V E    S U R F A C E
     ***************************************************************************/
 
-    G4Material* leadMat = nist->FindOrBuildMaterial("G4_POLYSTYRENE");
-    G4MaterialPropertiesTable* mptPolystyrene = new G4MaterialPropertiesTable();
-    
-    G4double energy[2] = {1.239841939 * eV / 0.9, 1.239841939 * eV / 0.2};
-    // G4double energy[2] = {1.5 * eV, 6.2 * eV};
-    G4double rindex[2] = {1.60, 1.60};
-    G4double fraction[2] = {1.0, 1.0};
-    // G4double abslength[2] = {3.0 * m, 3.0 * m};
-
-    G4double eRIndex[2] = {0.000002, 0.000008};
-    G4double rIndex[2] = {1.6, 1.6};
-    G4double eAbslength[3] = {0.00248, 0.00276, 0.00295};
-    G4double abslength[3] = {20000, 10000, 5000};
-
-    G4double eScintComp1[3] = {0.000002, 0.000005, 0.000008};
-    G4double eScintComp2[7] = {0.000002, 0.000003, 0.000004, 0.000005, 0.000006, 0.000007, 0.000008};
-    G4double eScintComp3[3] = {0.000002, 0.000005, 0.000008};
-
-    G4double scintComp1[3] = {1.0, 1.1};
-    G4double scintComp2[7] = {0.1, 0.2, 0.4, 0.6, 0.8, 0.9, 1.0};
-    G4double scintComp3[3] = {0.2, 0.1, 0.05};
-
-    mptPolystyrene->AddProperty("RINDEX", eRIndex, rIndex, 2, true);
-    mptPolystyrene->AddProperty("FASTCOMPONENT", energy, fraction, 2, true);
-
-    mptPolystyrene->AddProperty("SCINTILLATIONCOMPONENT1", energy, scintComp1, 2, true);
-    // mptPolystyrene->AddProperty("SCINTILLATIONCOMPONENT2", eScintComp2, scintComp2, 7, true);
-    // mptPolystyrene->AddProperty("SCINTILLATIONCOMPONENT3", eScintComp3, scintComp3, 3, true);
-
-    mptPolystyrene->AddConstProperty("SCINTILLATIONYIELD", 8000. / MeV, true);
-    mptPolystyrene->AddConstProperty("SCINTILLATIONTIMECONSTANT1", 20. * ns);
-    mptPolystyrene->AddConstProperty("SCINTILLATIONTIMECONSTANT2", 100. * ns);
-    mptPolystyrene->AddConstProperty("SCINTILLATIONTIMECONSTANT3", 200. * ns);
-
-    mptPolystyrene->AddConstProperty("SCINTILLATIONRISETIME1", 3. * ns);
-    mptPolystyrene->AddConstProperty("SCINTILLATIONRISETIME2", 10. * ns);
-    mptPolystyrene->AddConstProperty("SCINTILLATIONRISETIME3", 20. * ns);
-
-    mptPolystyrene->AddConstProperty("RESOLUTIONSCALE", 1.0, true);
-    mptPolystyrene->AddConstProperty("FASTTIMECONSTANT", 2.7 * ns, true);
-    mptPolystyrene->AddConstProperty("YIELDRATIO", 1., true);
-    mptPolystyrene->AddProperty("ABSLENGTH", eAbslength, abslength, 3, true);
-    leadMat->GetIonisation()->SetBirksConstant(0.126 * mm / MeV);
-    leadMat->SetMaterialPropertiesTable(mptPolystyrene);
-
+    // add reflective surface at the bounday of any volume and the world
     G4OpticalSurface* mirrorSurface = new G4OpticalSurface("mirrorSurface");
+    G4MaterialPropertiesTable* mptMirror = new G4MaterialPropertiesTable();
 
+    // building up material properties table
+    G4double reflectivity[2] = {1.0, 1.0};
+    mptMirror->AddProperty("REFLECTIVITY", energy, reflectivity, 2);
+
+    // assigning material properties table and other parameters
     mirrorSurface->SetType(dielectric_metal);
     mirrorSurface->SetFinish(ground);
     mirrorSurface->SetModel(unified);
-
-    G4MaterialPropertiesTable* mptMirror = new G4MaterialPropertiesTable();
-    G4double reflectivity[2] = {1.0, 1.0};
-    mptMirror->AddProperty("REFLECTIVITY", energy, reflectivity, 2);
     mirrorSurface->SetMaterialPropertiesTable(mptMirror);
 
-    G4double leadThickness = 1. * cm;
-    G4double leadSize = 20. * cm;
-    G4Box* solidLead = new G4Box(
-        "solidLead",
-        0.5 * leadSize,
-        0.5 * leadSize,
-        0.5 * leadThickness
-    );
-
-    G4LogicalVolume* logicLead = new G4LogicalVolume(
-        solidLead,
-        leadMat,
-        "logicLead"
-    );
-
+    // create surface and apply it to the world
     G4LogicalSkinSurface* logicSkin = new G4LogicalSkinSurface(
         "skin",
         logicWorld,
         mirrorSurface
     );
 
-    G4VPhysicalVolume* physLead = new G4PVPlacement(
+    /***************************************************************************
+    *                         S C I N T I L L A T O R
+    ***************************************************************************/
+
+    // add block of plastic scintillating material
+    G4Material* scintMat = nist->FindOrBuildMaterial("G4_POLYSTYRENE");
+    G4MaterialPropertiesTable* mptScint = new G4MaterialPropertiesTable();
+
+    // energy dependent properties
+    G4double rindex[2] = {1.60, 1.60};
+    G4double fraction[2] = {1.0, 1.0};
+    G4double absLength[2] = {180. * cm, 180. * m};
+    G4double scintComp[2] = {1.0, 1.0};
+
+    // building up material properties table
+    mptScint->AddProperty("RINDEX", energy, rindex, 2);
+    mptScint->AddProperty("SCINTILLATIONCOMPONENT1", energy, scintComp, 2);
+    mptScint->AddProperty("ABSLENGTH", energy, absLength, 2);
+    mptScint->AddConstProperty("SCINTILLATIONTIMECONSTANT1", 2. * ns);
+    mptScint->AddConstProperty("SCINTILLATIONYIELD", 8000. / MeV);
+    mptScint->AddConstProperty("RESOLUTIONSCALE", 1.0);
+
+    // adding properties to material definition
+    scintMat->GetIonisation()->SetBirksConstant(0.126 * mm / MeV);
+    scintMat->SetMaterialPropertiesTable(mptScint);
+
+    G4double scintThickness = 1. * cm;
+    G4double scintSize = 20. * cm;
+    G4Box* solidScint = new G4Box(
+        "solidScint",
+        0.5 * scintSize,
+        0.5 * scintSize,
+        0.5 * scintThickness
+    );
+
+    G4LogicalVolume* logicScint = new G4LogicalVolume(
+        solidScint,
+        scintMat,
+        "logicScint"
+    );
+
+    G4VPhysicalVolume* physScint = new G4PVPlacement(
         0,
         G4ThreeVector(0., 0., 0.),
-        logicLead,
-        "physLead",
+        logicScint,
+        "physScint",
         logicWorld,
         false,
         checkOverlaps
     );
 
-    G4VisAttributes* leadVisAtt = new G4VisAttributes(G4Color(1.0, 0.0, 0.0, 0.5));
-    leadVisAtt->SetForceSolid(true);
-    logicLead->SetVisAttributes(leadVisAtt);
+    G4VisAttributes* scintVisAtt = new G4VisAttributes(
+        G4Color(1.0, 0.0, 0.0, 0.5)
+    );
+    scintVisAtt->SetForceSolid(true);
+    logicScint->SetVisAttributes(scintVisAtt);
 
     /***************************************************************************
     *                             D E T E C T O R S
     ***************************************************************************/
 
-    G4Material* detMat = nist->FindOrBuildMaterial("G4_SODIUM_IODIDE");
+    G4Material* detMat = nist->FindOrBuildMaterial("G4_Si");
 
     G4double detectorSize = 1. * cm;
     G4double detectorThickness = 2. * mm;
@@ -176,9 +165,9 @@ G4VPhysicalVolume* DetectorConstruction::Construct()
             G4VPhysicalVolume* physDetector = new G4PVPlacement(
                 0,
                 G4ThreeVector(
-                    leadSize * 0.25 * i,
-                    leadSize * 0.25 * j,
-                    0.5 * detectorThickness + 0.5 * leadThickness
+                    scintSize * 0.25 * i,
+                    scintSize * 0.25 * j,
+                    0.5 * detectorThickness + 0.5 * scintThickness
                 ),
                 logicDetector,
                 "physDetector",
@@ -191,7 +180,9 @@ G4VPhysicalVolume* DetectorConstruction::Construct()
         }
     }
 
-    G4VisAttributes* detVisAtt = new G4VisAttributes(G4Color(1.0, 1.0, 0.0, 1.0));
+    G4VisAttributes* detVisAtt = new G4VisAttributes(
+        G4Color(1.0, 1.0, 0.0, 1.0)
+    );
     detVisAtt->SetForceSolid(true);
     logicDetector->SetVisAttributes(detVisAtt);
 
@@ -200,8 +191,10 @@ G4VPhysicalVolume* DetectorConstruction::Construct()
 
 void DetectorConstruction::ConstructSDandField()
 {
+    // sensitive detector functionality to logical detector
     SensitiveDetector* sensDet = new SensitiveDetector("SensitiveDetector");
     logicDetector->SetSensitiveDetector(sensDet);
 
+    // registering SD so that it's methods are called each step
     G4SDManager::GetSDMpointer()->AddNewDetector(sensDet);
 }

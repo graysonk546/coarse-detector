@@ -25,6 +25,7 @@ public:
     virtual G4VPhysicalVolume* Construct();
 
 private:
+    // made attribute so that it can be assigned to SD in ConstructSDandField
     G4LogicalVolume* logicDetector;
 
     virtual void ConstructSDandField();
